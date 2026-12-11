@@ -1,6 +1,6 @@
 # LLM Wiki Synthesis Layer (`wiki/`)
 
-The `wiki/` directory contains the synthesized, canonical, interlinked knowledge base compiled from raw source inputs (`DEC-0001`). It is maintained collaboratively by autonomous LLM agents and human software engineers.
+The `wiki/` directory contains the canonical, interlinked knowledge base compiled from raw sources. It is maintained collaboratively by agents and human engineers.
 
 ## Core Architecture Principles
 
@@ -96,4 +96,4 @@ All wiki pages should follow the structure defined in their respective templates
 
 ## Sources
 
-- `DEC-0001`: Approved design for standalone LLM wiki repository architecture, three-layer model, and operational contracts.
+- [Agent operating contract](../AGENTS.md): the portable memory rules this scaffold implements.

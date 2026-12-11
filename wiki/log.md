@@ -1,6 +1,6 @@
 # Wiki Operations Log
 
-This file is an append-only, machine-parseable log recording all operations executed on the wiki (`DEC-0001`).
+This file is an append-only, machine-parseable log for wiki operations.
 
 ## Format Specification
 
@@ -18,11 +18,11 @@ Followed by concise operational notes, affected files, sources ingested, or vali
 ---
 
 ## [2026-12-02] lint | Initialize repository and page contract
-- Verified baseline structure for `raw/` and `wiki/` layers (`DEC-0001`).
-- Confirmed template contracts and relative link integrity across all initial files (`DEC-0001`).
+- Verified baseline structure for `raw/` and `wiki/` layers.
+- Confirmed template contracts and relative link integrity across all initial files.
 
 ---
 
 ## Sources
 
-- `DEC-0001`: Approved design for append-only machine-parseable wiki operations log specification.
+- [Wiki contract](README.md): the log maintenance convention for this scaffold.

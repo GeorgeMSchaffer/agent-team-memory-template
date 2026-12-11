@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
@@ -8,6 +7,7 @@ import {
   ToolkitModelError,
   fingerprintFile,
   loadApproval,
+  loadRiskContract,
   loadWorkstream,
   parseStructuredRecord,
   requiredArtifacts,
@@ -15,7 +15,7 @@ import {
 } from "../scripts/toolkit-model.mjs";
 
 async function fixture(t) {
-  const root = await mkdtemp(path.join(tmpdir(), "toolkit-model-"));
+  const root = await mkdtemp(path.resolve(".toolkit-test-model-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
@@ -33,7 +33,7 @@ test("parseStructuredRecord reads scalars and lists", () => {
       "tags:\n  - safe\n  - portable\nmeta:\n  owner: team\n  retries: 3\n---\n",
     "memory.yml",
   );
-  assert.deepEqual(record.data, {
+  assert.deepEqual({ ...record.data, meta: { ...record.data.meta } }, {
     name: "toolkit",
     count: 2,
     enabled: true,
@@ -41,6 +41,8 @@ test("parseStructuredRecord reads scalars and lists", () => {
     tags: ["safe", "portable"],
     meta: { owner: "team", retries: 3 },
   });
+  assert.equal(Object.getPrototypeOf(record.data), null);
+  assert.equal(Object.getPrototypeOf(record.data.meta), null);
 });
 
 test("parseStructuredRecord rejects duplicate keys", () => {
@@ -57,11 +59,29 @@ test("parseStructuredRecord rejects unsupported YAML tags", () => {
   );
 });
 
+test("parseStructuredRecord rejects flow values, unsafe integers and prototype-sensitive keys", () => {
+  for (const body of [
+    "value: [one, two]", "value: {field: value}", "value: 9007199254740993",
+    "value: -9007199254740993", "__proto__: value", "mapping:\n  constructor: value",
+  ]) {
+    assert.throws(() => parseStructuredRecord(`---\n${body}\n---\n`, "unsafe.yml"),
+      { code: "unsupported-value" }, body);
+  }
+});
+
 test("parseStructuredRecord rejects missing delimiters", () => {
   assert.throws(
     () => parseStructuredRecord("name: bad\n---\n", "bad.yml"),
     (error) => error instanceof ToolkitModelError && error.code === "missing-delimiter",
   );
+});
+
+test("parseStructuredRecord accepts CRLF records", () => {
+  const record = parseStructuredRecord(
+    "---\r\nname: portable\r\ntags:\r\n  - safe\r\n---\r\n",
+    "crlf.yml",
+  );
+  assert.deepEqual({ ...record.data }, { name: "portable", tags: ["safe"] });
 });
 
 test("loadWorkstream requires a stable id and owned files", async (t) => {
@@ -72,10 +92,10 @@ test("loadWorkstream requires a stable id and owned files", async (t) => {
     "---\nworkstream_id: bad\nowner: producer\nstatus: clarifying\n" +
       "artifacts:\n  - workstreams/WS-0002/plan.md\n" +
       "evidence:\n  - raw/RAW-0001-source.md\napprovals:\n  - DEC-0001\n" +
-      "impact: low\nuncertainty: low\nsecurity: false\nprivacy: false\noverrides:\n" +
+      "impact: low\nuncertainty: low\nrisk_rationale: Narrow proposal\nspecialist_triggers:\noverrides:\nblockers:\nrevision:\n" +
       "next_action: Confirm scope\n---\n",
   );
-  assert.rejects(() => loadWorkstream(bad), ToolkitModelError);
+  await assert.rejects(() => loadWorkstream(bad), ToolkitModelError);
 
   const good = await write(
     root,
@@ -83,7 +103,7 @@ test("loadWorkstream requires a stable id and owned files", async (t) => {
     "---\nworkstream_id: WS-0001\nowner: producer\nstatus: clarifying\n" +
       "artifacts:\n  - workstreams/WS-0001/plan.md\n" +
       "evidence:\n  - raw/RAW-0001-source.md\napprovals:\n  - DEC-0001\n" +
-      "impact: low\nuncertainty: low\nsecurity: false\nprivacy: false\noverrides:\n" +
+      "impact: low\nuncertainty: low\nrisk_rationale: Narrow proposal\nspecialist_triggers:\noverrides:\nblockers:\nrevision:\n" +
       "next_action: Confirm scope\n---\n",
   );
   const workstream = await loadWorkstream(good);
@@ -133,18 +153,41 @@ test("fingerprintFile is stable and content-sensitive", async (t) => {
   );
 });
 
-test("resolveRisk derives the fixed four-profile rubric", () => {
-  assert.equal(resolveRisk({ impact: "low", uncertainty: "low" }).id, "low-low");
-  assert.equal(resolveRisk({ impact: "high", uncertainty: "high" }).id, "high-high");
-  assert.deepEqual(requiredArtifacts({ id: "high-high" }), [
+test("loadApproval rejects impossible dates, placeholders and unsafe artifact paths", async (t) => {
+  const root = await fixture(t);
+  const artifact = await write(root, "workstreams/WS-0001/design.md", "# Design\n");
+  const base = `---\nrecord_id: DEC-0001\nworkstream_id: WS-0001\n` +
+    `artifact_path: workstreams/WS-0001/design.md\nartifact_sha256: ${await fingerprintFile(artifact)}\n` +
+    "decision: approved\napproved_by: Casey Reviewer\napproved_at: 2026-12-03\n" +
+    "scope_summary: Accept design\nevidence:\n  - raw/RAW-0001-source.md\n---\n";
+  for (const [from, to] of [
+    ["2026-12-03", "2026-02-29"],
+    ["Casey Reviewer", "Replace with the user or designated human"],
+    ["Accept design", "TBD"],
+    ["evidence:\n  - raw/RAW-0001-source.md", "evidence:"],
+    ["WS-0001/design.md", "WS-0001/nested/../design.md"],
+  ]) {
+    const file = await write(root, "workstreams/WS-0001/approvals/DEC-0001.yml", base.replace(from, to));
+    await assert.rejects(() => loadApproval(file), ToolkitModelError, to);
+  }
+});
+
+test("resolveRisk derives artifacts and review requirements from the four-profile rubric", async () => {
+  const contract = await loadRiskContract();
+  const high = resolveRisk({ impact: "high", uncertainty: "high" }, contract);
+  const low = resolveRisk({ impact: "low", uncertainty: "high" }, contract);
+  assert.equal(high.id, "high-high");
+  assert.equal(low.independentReview, false);
+  assert.deepEqual(requiredArtifacts(high, contract), [
     "intake.md",
     "project-brief.md",
     "design.md",
     "plan.md",
     "verification.md",
-    "review.md",
-    "qa-report.md",
     "handoff.md",
     "memory-update.md",
+    "review.md",
+    "qa-report.md",
+    "specialist-review.md",
   ]);
 });

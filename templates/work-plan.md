@@ -1,3 +1,7 @@
+---
+checks:
+  - replace-with-a-named-check
+---
 # Work Plan: <topic>
 
 ## Approved inputs
@@ -15,6 +19,9 @@
   - Dependencies: <task IDs or none>
 
 ## Verification checkpoint
+
+Give each planned check a stable name in the frontmatter `checks` list. Use
+the same names in the verification report once they pass.
 
 - Structural validation: <command and expected result>
 - Focused tests: <command and expected result>

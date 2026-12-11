@@ -1,6 +1,6 @@
 # Wiki Index
 
-This index is the central navigation catalog for all canonical knowledge pages in the wiki (`DEC-0001`).
+This index is the navigation catalog for canonical knowledge pages in the wiki.
 
 ## Core Navigation
 - [System Overview](overview.md) — High-level domain and architecture overview
@@ -37,4 +37,4 @@ _No open questions ingested yet. Seeded upon first source ingest._
 
 ## Sources
 
-- `DEC-0001`: Approved design for standalone LLM wiki repository architecture and navigation hub.
+- [Wiki contract](README.md): the navigation and page conventions for this scaffold.

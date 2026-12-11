@@ -1,52 +1,23 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { BOOTSTRAP_MANIFEST } from "./bootstrap-toolkit.mjs";
 import {
-  loadApproval,
-  loadWorkstream,
-  requiredArtifacts,
-  resolveRisk,
-  ToolkitModelError,
+  loadApproval, loadPlanChecks, loadReport, loadRiskContract, loadWorkstream, ownedFile,
+  READINESS_TARGETS, requiredArtifacts, resolveRisk, verifyApproval, WORKSTREAM_ID,
 } from "./toolkit-model.mjs";
-import { validateRoot } from "./validate-wiki.mjs";
+import { inspectRawSources, validateRoot } from "./validate-wiki.mjs";
 
-const REQUIRED_FILES = [
-  "AGENTS.md",
-  "PROJECT_BRIEF.md",
-  "README.md",
-  "package.json",
-  "raw/README.md",
-  "wiki/README.md",
-  "wiki/index.md",
-  "wiki/log.md",
-  "wiki/overview.md",
-];
-const REQUIRED_DIRECTORIES = ["agents", "raw", "schemas", "templates", "wiki", "workflows", "workstreams"];
-const VALID_STATES = new Set([
-  "captured",
-  "clarifying",
-  "scoped",
-  "designing",
-  "planning",
-  "implementing",
-  "verifying",
-  "reviewing",
-  "integrating",
-  "complete",
-  "blocked",
-]);
-const STATE_ORDER = [
-  "captured",
-  "clarifying",
-  "scoped",
-  "designing",
-  "planning",
-  "implementing",
-  "verifying",
-  "reviewing",
-  "integrating",
-  "complete",
+const STATES = new Set(["captured", "clarifying", "scoped", "designing", ...READINESS_TARGETS, "blocked"]);
+const DECISION_FILE = /^DEC-\d{4}\.yml$/;
+const EXAMPLE_FILES = ["PROJECT_BRIEF.md", "README.md", "raw/README.md", "wiki/index.md", "wiki/log.md", "wiki/overview.md"];
+const EXAMPLE_DIRECTORIES = ["raw", "wiki", "workstreams"];
+const SECRETS = [
+  ["private-key marker", /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/],
+  ["GitHub token", /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/],
+  ["AWS access key ID", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/],
+  ["Slack token", /\bxox[baprs]-(?:[A-Za-z0-9]+-)*[A-Za-z0-9]{12,}\b/],
 ];
 
 function issue(code, source, message) {
@@ -57,333 +28,386 @@ function relative(root, file) {
   return path.relative(root, file).split(path.sep).join("/");
 }
 
-async function exists(file, kind = "file") {
+function modelIssue(error, source, fallback) {
+  return issue(error.detail ? error.code : fallback, source, error.detail ?? error.message);
+}
+
+async function entries(directory) {
   try {
-    const info = await stat(file);
-    return kind === "directory" ? info.isDirectory() : info.isFile();
-  } catch {
-    return false;
+    return (await readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+    throw error;
   }
 }
 
-async function filesUnder(directory) {
-  const output = [];
-  async function visit(current) {
-    let entries;
-    try {
-      entries = await readdir(current, { withFileTypes: true });
-    } catch (error) {
-      if (error.code === "ENOENT") return;
+async function* liveFiles(root, directory) {
+  const info = await lstat(path.join(root, directory)).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (!info?.isDirectory()) return;
+  for (const entry of await entries(path.join(root, directory))) {
+    const file = `${directory}/${entry.name}`;
+    if (entry.isDirectory()) yield* liveFiles(root, file);
+    if (entry.isFile() && (/\.(?:md|ya?ml|json|txt|csv|log|pem|key)$/i.test(file) ||
+        /^\.env(?:\.|$)/.test(entry.name))) yield file;
+  }
+}
+
+async function requiredShape(root, example, add) {
+  const files = example ? EXAMPLE_FILES : BOOTSTRAP_MANIFEST
+    .filter((name) => !name.startsWith("examples/")).concat("PROJECT_BRIEF.md");
+  for (const file of files) {
+    if (!(await ownedFile(root, file))) add("missing-required-file", file, "required regular file is missing");
+  }
+  for (const directory of EXAMPLE_DIRECTORIES) {
+    const info = await lstat(path.join(root, directory)).catch((error) => {
+      if (error.code === "ENOENT") return null;
       throw error;
-    }
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const child = path.join(current, entry.name);
-      if (entry.isDirectory()) await visit(child);
-      else output.push(child);
-    }
-  }
-  await visit(directory);
-  return output;
-}
-
-async function requiredShape(root, issues) {
-  const isWorkedExample =
-    path.basename(root) === "end-to-end" && path.basename(path.dirname(root)) === "examples";
-  const requiredFiles = isWorkedExample
-    ? [
-        "PROJECT_BRIEF.md",
-        "README.md",
-        "raw/README.md",
-        "wiki/index.md",
-        "wiki/log.md",
-        "wiki/overview.md",
-      ]
-    : REQUIRED_FILES;
-  const requiredDirectories = isWorkedExample
-    ? ["raw", "wiki", "workstreams"]
-    : REQUIRED_DIRECTORIES;
-  for (const file of requiredFiles) {
-    if (!(await exists(path.join(root, file)))) {
-      issues.push(issue("missing-required-file", file, "required file is missing"));
-    }
-  }
-  for (const directory of requiredDirectories) {
-    if (!(await exists(path.join(root, directory), "directory"))) {
-      issues.push(issue("missing-required-directory", directory, "required directory is missing"));
-    }
+    });
+    if (!info?.isDirectory()) add("missing-required-directory", directory, "required directory is missing");
   }
 }
 
-async function knownRecordIds(root) {
-  const rawIds = new Set();
-  const workstreamIds = new Set();
-  const decisionIds = new Set();
-  for (const file of (await filesUnder(root)).filter((item) => item.endsWith(".md"))) {
-    const text = await readFile(file, "utf8");
-    for (const match of text.matchAll(/\bRAW-\d{4}\b/g)) rawIds.add(match[0]);
-    for (const match of text.matchAll(/\bDEC-\d{4}\b/g)) decisionIds.add(match[0]);
-  }
-  for (const file of (await filesUnder(path.join(root, "workstreams"))).filter((item) =>
-    item.endsWith("state.yml"),
-  )) {
-    const text = await readFile(file, "utf8");
-    const match = /^workstream_id:\s+(WS-\d{4})$/m.exec(text);
-    if (match) workstreamIds.add(match[1]);
-  }
-  for (const file of (await filesUnder(path.join(root, "workstreams"))).filter(
-    (item) => path.basename(item) === "approvals" || item.endsWith(".yml"),
-  )) {
-    if (!(await exists(file))) continue;
-    const text = await readFile(file, "utf8");
-    const match = /^record_id:\s+(DEC-\d{4})$/m.exec(text);
-    if (match) decisionIds.add(match[1]);
-  }
-  return { rawIds, workstreamIds, decisionIds };
-}
-
-async function validateWorkstreams(root, issues) {
-  const stateFiles = (await filesUnder(path.join(root, "workstreams"))).filter(
-    (file) => path.basename(file) === "state.yml",
-  );
-  const records = [];
+async function validateWorkstreams(root, raw, contract, add) {
+  const rawPaths = new Map([...raw.sources.values()].map(({ file, text }) => [relative(root, file), text]));
+  const streamRoot = path.join(root, "workstreams");
   const ids = new Map();
-  const known = await knownRecordIds(root);
-
-  for (const file of stateFiles) {
-    const source = relative(root, file);
-    let workstream;
-    try {
-      workstream = await loadWorkstream(file);
-    } catch (error) {
-      const code = error instanceof ToolkitModelError ? error.code : "invalid-workstream";
-      issues.push(issue(code, source, error.detail ?? error.message));
+  const globalDecisions = new Map();
+  const decisions = new Set();
+  const workstreams = [];
+  for (const directory of await entries(streamRoot)) {
+    if (!WORKSTREAM_ID.test(directory.name)) {
+      if (/^ws-/i.test(directory.name)) add("invalid-workstream-id", `workstreams/${directory.name}`, "expected WS-#### with a nonzero ID");
       continue;
     }
-    records.push(workstream);
-    const expectedId = path.basename(path.dirname(file));
-    if (workstream.workstreamId !== expectedId) {
-      issues.push(
-        issue(
-          "workstream-path-id-mismatch",
-          source,
-          `workstream_id ${workstream.workstreamId} does not match directory ${expectedId}`,
-        ),
-      );
+    const prefix = `workstreams/${directory.name}/`;
+    const source = `${prefix}state.yml`;
+    if (!directory.isDirectory() || !(await ownedFile(root, source))) {
+      add("missing-workstream-state", source, "workstream directory must own a regular state.yml");
+      continue;
     }
-    if (ids.has(workstream.workstreamId)) {
-      issues.push(
-        issue(
-          "duplicate-workstream-id",
-          source,
-          `workstream_id ${workstream.workstreamId} is also used by ${ids.get(workstream.workstreamId)}`,
-        ),
-      );
+    let workstream;
+    try {
+      workstream = await loadWorkstream(path.join(root, source));
+    } catch (error) {
+      add(modelIssue(error, source, "invalid-workstream"));
+      continue;
+    }
+    const { workstreamId, status, artifacts, evidence, specialistTriggers, blockers } = workstream;
+    if (workstreamId !== directory.name) {
+      add("workstream-path-id-mismatch", source, `workstream_id ${workstreamId} does not match ${directory.name}`);
+    }
+    if (ids.has(workstreamId)) {
+      add("duplicate-workstream-id", source, `workstream_id ${workstreamId} is also used by ${ids.get(workstreamId)}`);
     } else {
-      ids.set(workstream.workstreamId, source);
+      ids.set(workstreamId, source);
     }
-    if (!VALID_STATES.has(workstream.status)) {
-      issues.push(issue("invalid-state", source, `unknown state: ${workstream.status}`));
+    if (!STATES.has(status)) add("invalid-state", source, `unknown state: ${status}`);
+    if ((status === "blocked") !== Boolean(blockers.length)) {
+      add("inconsistent-blockers", source, "blocked status and a non-empty blockers list are required together");
     }
-    for (const artifact of workstream.artifacts) {
-      if (!(await exists(path.join(root, artifact)))) {
-        issues.push(issue("missing-artifact", source, `artifact does not exist: ${artifact}`));
+    for (const trigger of specialistTriggers) {
+      if (contract && !contract.specialistTriggers.includes(trigger)) {
+        add("unknown-specialist-trigger", source, `unknown specialist trigger: ${trigger}`);
       }
     }
-    for (const evidence of workstream.evidence) {
-      const idsInPath = evidence.match(/\bRAW-\d{4}\b/g) ?? [];
-      if (!(await exists(path.join(root, evidence))) || idsInPath.some((id) => !known.rawIds.has(id))) {
-        issues.push(issue("unknown-evidence", source, `evidence is unknown: ${evidence}`));
-      }
+    const owned = new Set();
+    for (const artifact of artifacts) {
+      if (workstreamId === directory.name && await ownedFile(root, artifact)) owned.add(artifact);
+      else add("missing-artifact", source, `artifact is not an owned regular file: ${artifact}`);
     }
-    for (const approval of workstream.approvals) {
-      if (!known.decisionIds.has(approval)) {
-        issues.push(issue("unknown-approval", source, `approval is unknown: ${approval}`));
-      }
+    for (const item of evidence) {
+      if (!rawPaths.has(item)) add("unknown-evidence", source, `not a parsed raw source: ${item}`);
     }
+    const context = { ...workstream, source, prefix, owned, current: new Map() };
+    workstreams.push(context);
+    await validateApprovals(root, context, rawPaths, globalDecisions, decisions, add);
   }
-  for (const [id] of ids) {
-    if (!/^WS-\d{4}$/.test(id)) {
-      issues.push(issue("invalid-workstream-id", "workstreams", `invalid ID: ${id}`));
-    }
-  }
-  return records;
+  return {
+    workstreams, decisions,
+    ids: new Set(workstreams.filter((stream) => stream.source === `workstreams/${stream.workstreamId}/state.yml`)
+      .map((stream) => stream.workstreamId)),
+  };
 }
 
-async function validateReadiness(root, workstreams, issues) {
-  for (const workstream of workstreams) {
-    const workstreamDirectory = path.join(root, "workstreams", workstream.workstreamId);
-    const approvals = new Map();
-    const approvalDirectory = path.join(workstreamDirectory, "approvals");
-    for (const file of (await filesUnder(approvalDirectory)).filter((item) => item.endsWith(".yml"))) {
+async function validateApprovals(root, workstream, rawPaths, globalDecisions, decisions, add) {
+  const { source, prefix, owned, current } = workstream;
+  const directory = `${prefix}approvals`;
+  const approvals = new Map();
+  const approvalPath = path.join(root, directory);
+  const directoryInfo = await lstat(approvalPath).catch((error) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (directoryInfo && !directoryInfo.isDirectory()) {
+    add("invalid-approval-directory", directory, "approvals must be a regular directory, not a link");
+  }
+  for (const entry of directoryInfo?.isDirectory() ? await entries(approvalPath) : []) {
+    const file = `${directory}/${entry.name}`;
+    if (!entry.isFile() || !DECISION_FILE.test(entry.name)) {
+      add("invalid-approval-file", file, "approvals must be regular files named DEC-####.yml");
+      continue;
+    }
+    let approval;
+    try {
+      approval = await loadApproval(path.join(root, file), { verify: false });
+    } catch (error) {
+      add(modelIssue(error, file, "invalid-approval"));
+      continue;
+    }
+    const { recordId, artifactPath, evidence, decision, approvedBy, approvedAt, artifactSha256, scopeSummary } = approval;
+    if (globalDecisions.has(recordId)) {
+      add("duplicate-approval-id", file, `${recordId} is already declared in ${globalDecisions.get(recordId)}`);
+    } else {
+      globalDecisions.set(recordId, file);
+    }
+    if (entry.name !== `${recordId}.yml` || approval.workstreamId !== workstream.workstreamId ||
+        prefix !== `workstreams/${approval.workstreamId}/`) {
+      add("approval-path-id-mismatch", file, "decision ID and workstream must match the record's location");
+      continue;
+    }
+    if (!owned.has(artifactPath) && artifactPath !== source) {
+      add("unowned-approval-artifact", file, `approval must bind an exact listed artifact or state.yml: ${artifactPath}`);
+      continue;
+    }
+    for (const item of evidence) {
+      if (!rawPaths.has(item)) add("unknown-evidence", file, `not a parsed raw source: ${item}`);
+    }
+    const witness = `Decision: ${[recordId, decision, approvedBy, approvedAt, artifactPath, artifactSha256, scopeSummary].join(" | ")}`;
+    const attestations = new Set(evidence.flatMap((item) =>
+      (rawPaths.get(item) ?? "").split(/\r?\n/).filter((line) => line.startsWith(`Decision: ${recordId} |`))));
+    if (attestations.size !== 1 || !attestations.has(witness)) {
+      add("unattributed-approval", file, "raw evidence must record the same human decision, date, path, hash, and scope");
+      continue;
+    }
+    approvals.set(recordId, { ...approval, source: file });
+    decisions.add(recordId);
+  }
+  for (const id of workstream.approvals) {
+    if (!approvals.has(id)) add("unknown-approval", source, `${id} must reference a valid approval in this workstream`);
+  }
+  const predecessors = new Set();
+  for (const approval of approvals.values()) {
+    const { recordId, supersededBy, artifactPath, approvedAt } = approval;
+    if (!workstream.approvals.includes(recordId)) {
+      add("unlisted-approval", approval.source, `${recordId} must be listed in state.yml`);
+    }
+    if (!supersededBy) {
+      if (current.has(artifactPath)) {
+        add("conflicting-decisions", approval.source, `only one current decision is allowed for ${artifactPath}`);
+      } else {
+        current.set(artifactPath, approval);
+      }
+      continue;
+    }
+    const next = approvals.get(supersededBy);
+    if (!next || next.artifactPath !== artifactPath || next.approvedAt < approvedAt || predecessors.has(supersededBy)) {
+      add("invalid-approval-supersession", approval.source, "successor must be a unique, same-artifact decision on or after this date");
+    }
+    predecessors.add(supersededBy);
+    const seen = new Set([recordId]);
+    let successor = next;
+    while (successor) {
+      if (seen.has(successor.recordId)) {
+        add("approval-supersession-cycle", approval.source, `supersession cycle for ${artifactPath}`);
+        break;
+      }
+      seen.add(successor.recordId);
+      successor = approvals.get(successor.supersededBy);
+    }
+  }
+}
+
+async function validateContent(root, records, raw, add) {
+  const files = ["PROJECT_BRIEF.md"];
+  for (const directory of EXAMPLE_DIRECTORIES) {
+    for await (const file of liveFiles(root, directory)) files.push(file);
+  }
+  for (const file of files) {
+    if (file === "PROJECT_BRIEF.md" && !(await ownedFile(root, file))) continue;
+    const text = await readFile(path.join(root, file), "utf8");
+    for (const [label, pattern] of SECRETS) {
+      if (pattern.test(text)) add("known-secret", file, `possible ${label}; remove it and rotate any exposed credential`);
+    }
+    if (!file.endsWith(".md") || file.startsWith("raw/") || file.split("/").includes("templates")) continue;
+    const content = text.replace(/<!--[\s\S]*?-->/g, "").replace(/^```[\s\S]*?^```[^\n]*|^~~~[\s\S]*?^~~~[^\n]*/gm, "")
+      .replace(/<[^>]*>/g, "");
+    for (const id of new Set(content.match(/\b(?:RAW|DEC|WS)-\d{4}\b/g) ?? [])) {
+      if (id.startsWith("RAW-") && !raw.sources.has(id)) {
+        add("unknown-raw-citation", file, `${id} does not reference a valid raw source in this root`);
+      }
+      if (id.startsWith("DEC-") && !records.decisions.has(id)) {
+        add("unknown-decision-citation", file, `${id} does not reference a valid decision in this root`);
+      } else if (id.startsWith("WS-") && !records.ids.has(id)) {
+        add("unknown-workstream-citation", file, `${id} does not reference a valid workstream in this root`);
+      }
+    }
+  }
+}
+
+async function validateReadiness(root, workstream, target, contract, add) {
+  const { source, prefix, current, owned, status, blockers, revision } = workstream;
+  const level = READINESS_TARGETS.indexOf(target);
+  const atLeast = (stage) => level >= READINESS_TARGETS.indexOf(stage);
+  if (status === "blocked" || blockers.length) add("unresolved-blocker", source, "resolve recorded blockers before advancing");
+  if (READINESS_TARGETS.indexOf(status) > level) {
+    add("target-before-state", source, `target ${target} is earlier than the current state ${status}`);
+  }
+  if (!workstream.evidence.length) add("missing-evidence", source, "readiness requires captured raw evidence");
+
+  const fresh = new Map();
+  for (const approval of current.values()) {
+    if (approval.decision === "rejected") {
+      add("current-rejection", approval.source, `current decision rejects ${approval.artifactPath}`);
+    }
+    if (!workstream.approvals.includes(approval.recordId)) continue;
+    try {
+      await verifyApproval(root, approval);
+      if (approval.decision === "approved") fresh.set(approval.artifactPath, approval);
+    } catch (error) {
+      add(modelIssue(error, approval.source, "invalid-approval"));
+    }
+  }
+  const design = fresh.get(`${prefix}design.md`);
+  const plan = fresh.get(`${prefix}plan.md`);
+  if (!design) add("unapproved-design", source, "a current approval of the exact design.md is required");
+  if (atLeast("implementing") && !plan) {
+    add("unapproved-plan", source, "a current approval of the exact plan.md is required");
+  }
+  for (const override of workstream.overrides) {
+    if (fresh.get(source)?.recordId !== override) {
+      add("unapproved-risk-override", source, `risk override ${override} lacks current approval of the exact state.yml`);
+    }
+  }
+
+  const profile = resolveRisk(workstream, contract);
+  const { independent_review: review, qa, specialist_review: specialist } = contract.integrationReports;
+  const reportCodes = new Map([[review, "missing-review"], [qa, "missing-qa"], [specialist, "missing-specialist-review"]]);
+  for (const name of requiredArtifacts(profile, contract, target)) {
+    if (!owned.has(`${prefix}${name}`)) {
+      add(reportCodes.get(name) ?? "missing-artifact", source, `${name} must be a listed, owned artifact for ${target} (${profile.id})`);
+    }
+  }
+
+  let planChecks = [];
+  if (atLeast("implementing") && plan) {
+    try {
+      planChecks = await loadPlanChecks(path.join(root, plan.artifactPath));
+    } catch (error) {
+      add(modelIssue(error, plan.artifactPath, "invalid-plan"));
+    }
+  }
+  if (atLeast("verifying")) {
+    if (!revision) add("missing-revision", source, "set revision to the exact candidate being verified");
+    const [verificationName] = contract.stageArtifacts.get("verifying");
+    const reports = [[verificationName, "pass", true]];
+    if (atLeast("integrating")) reports.push([review, "clear", false], [qa, "pass", false], [specialist, "clear", false]);
+    let devReporter;
+    for (const [name, requiredOutcome, verification] of reports) {
+      const file = `${prefix}${name}`;
+      if (!owned.has(file)) continue;
       try {
-        const approval = await loadApproval(file);
-        approvals.set(approval.recordId, approval);
-        if (!/^[A-Za-z]/.test(approval.approvedBy) || /^(agent|copilot|claude|system)\b/i.test(approval.approvedBy)) {
-          issues.push(
-            issue(
-              "invalid-approver",
-              relative(root, file),
-              "approved_by must identify the responsible human",
-            ),
-          );
+        const report = await loadReport(path.join(root, file), verification);
+        const reporter = report.reportedBy.toLowerCase().replace(/\s+/g, " ");
+        if (verification) devReporter = reporter;
+        if (!verification && reporter === devReporter) {
+          add("non-independent-report", file, "review and QA reports must be independent of Dev verification");
         }
-        if (approval.workstreamId !== workstream.workstreamId) {
-          issues.push(
-            issue(
-              "approval-workstream-mismatch",
-              relative(root, file),
-              `approval belongs to ${approval.workstreamId}`,
-            ),
-          );
+        if (report.outcome !== requiredOutcome || report.blockers.length) {
+          add("unclear-outcome", file, `outcome must be ${requiredOutcome} with an explicitly empty blockers list`);
+        }
+        if (!plan || report.planApproval !== plan.recordId || report.planSha256 !== plan.artifactSha256 ||
+            report.revision !== revision) {
+          add("report-revision-mismatch", file, "report must bind the current approved plan and candidate revision");
+        }
+        if (verification && (report.checks.length !== planChecks.length ||
+            planChecks.some((check) => !report.checks.includes(check)))) {
+          add("missing-verification-check", file, "record passes for every check named in the current plan");
         }
       } catch (error) {
-        const source = relative(root, file);
-        const code =
-          error instanceof ToolkitModelError &&
-          error.code === "invalid-field" &&
-          error.detail.includes("artifact_sha256")
-            ? "stale-approval"
-            : error.code ?? "invalid-approval";
-        issues.push(issue(code, source, error.detail ?? error.message));
-      }
-    }
-
-    const stateIndex = STATE_ORDER.indexOf(workstream.status);
-    const approvedArtifact = (name) =>
-      [...approvals.values()].some(
-        (approval) =>
-          approval.decision === "approved" &&
-          approval.workstreamId === workstream.workstreamId &&
-          path.basename(approval.artifactPath) === name,
-      );
-    if (stateIndex >= STATE_ORDER.indexOf("planning") && !approvedArtifact("design.md")) {
-      issues.push(
-        issue("unapproved-design", workstream.source.replaceAll("\\", "/"), "design approval is required"),
-      );
-    }
-    if (stateIndex >= STATE_ORDER.indexOf("implementing") && !approvedArtifact("plan.md")) {
-      issues.push(
-        issue("unapproved-plan", workstream.source.replaceAll("\\", "/"), "plan approval is required"),
-      );
-    }
-    if (stateIndex >= STATE_ORDER.indexOf("verifying")) {
-      if (!(await exists(path.join(workstreamDirectory, "verification.md")))) {
-        issues.push(
-          issue(
-            "missing-artifact",
-            workstream.source.replaceAll("\\", "/"),
-            "verification.md is required before verification",
-          ),
-        );
-      }
-    }
-    const profile = resolveRisk(workstream);
-    if (stateIndex >= STATE_ORDER.indexOf("integrating")) {
-      if (profile.independentReview && !(await exists(path.join(workstreamDirectory, "review.md")))) {
-        issues.push(issue("missing-review", workstream.source, "independent review is required"));
-      }
-      if (profile.qa && !(await exists(path.join(workstreamDirectory, "qa-report.md")))) {
-        issues.push(issue("missing-qa", workstream.source, "independent QA is required"));
-      }
-      if (
-        (workstream.security || workstream.privacy || profile.specialistReview) &&
-        !(await exists(path.join(workstreamDirectory, "specialist-review.md")))
-      ) {
-        issues.push(
-          issue(
-            "missing-specialist-review",
-            workstream.source,
-            "security/privacy scope requires specialist review",
-          ),
-        );
-      }
-    }
-    if (stateIndex >= STATE_ORDER.indexOf("complete")) {
-      for (const artifact of ["handoff.md", "memory-update.md"]) {
-        if (!(await exists(path.join(workstreamDirectory, artifact)))) {
-          issues.push(issue("missing-artifact", workstream.source, `${artifact} is required before completion`));
-        }
-      }
-    }
-    for (const override of workstream.overrides) {
-      const record = approvals.get(override);
-      const stateApproval =
-        record &&
-        record.decision === "approved" &&
-        path.basename(record.artifactPath) === "state.yml";
-      if (!stateApproval) {
-        issues.push(
-          issue(
-            "unapproved-risk-override",
-            workstream.source,
-            `risk override ${override} lacks approval of the state record`,
-          ),
-        );
-      }
-    }
-    for (const required of requiredArtifacts(profile)) {
-      if (
-        STATE_ORDER.indexOf(required === "handoff.md" || required === "memory-update.md" ? "complete" : "verifying") <=
-          stateIndex &&
-        !required.endsWith("verification.md") &&
-        required !== "handoff.md" &&
-        required !== "memory-update.md" &&
-        !["review.md", "qa-report.md"].includes(required) &&
-        !(await exists(path.join(workstreamDirectory, required)))
-      ) {
-        issues.push(
-          issue("missing-artifact", workstream.source, `${required} is required for ${profile.id}`),
-        );
+        add(modelIssue(error, file, "invalid-report"));
       }
     }
   }
 }
 
-function sortIssues(issues) {
-  return issues.sort((a, b) =>
-    `${a.source}|${a.code}|${a.message}`.localeCompare(`${b.source}|${b.code}|${b.message}`),
-  );
-}
-
-export async function validateToolkit({ root, mode = "structural" }) {
+export async function validateToolkit({ root, mode = "structural", target, workstreamId, scope }) {
   if (!["structural", "readiness"].includes(mode)) {
     return [issue("invalid-mode", ".", `unsupported validation mode: ${mode}`)];
   }
+  if ((mode === "readiness" && !READINESS_TARGETS.includes(target)) ||
+      (mode === "structural" && (target !== undefined || workstreamId !== undefined))) {
+    return [issue("invalid-target", ".", `readiness requires an explicit target: ${READINESS_TARGETS.join(", ")}`)];
+  }
+  if (workstreamId !== undefined && !WORKSTREAM_ID.test(workstreamId)) {
+    return [issue("invalid-workstream-id", ".", "workstream selection must match WS-####")];
+  }
+  if (scope !== undefined && !["toolkit", "example"].includes(scope)) {
+    return [issue("invalid-scope", ".", "scope must be toolkit or example")];
+  }
   const absoluteRoot = path.resolve(root);
+  const example = scope === "example" || (scope === undefined && path.basename(absoluteRoot) === "end-to-end" &&
+    path.basename(path.dirname(absoluteRoot)) === "examples");
   const issues = [];
-  await requiredShape(absoluteRoot, issues);
-  for (const message of await validateRoot(absoluteRoot)) {
+  const add = (code, source, message) => {
+    const problem = typeof code === "object" ? code : issue(code, source, message);
+    for (const [, pattern] of SECRETS) {
+      const redact = new RegExp(pattern.source, "g");
+      problem.source = problem.source.replace(redact, "[redacted]");
+      problem.message = problem.message.replace(redact, "[redacted]");
+    }
+    issues.push(problem);
+  };
+  await requiredShape(absoluteRoot, example, add);
+  const raw = await inspectRawSources(absoluteRoot);
+  for (const message of await validateRoot(absoluteRoot, { example, raw })) {
     const separator = message.indexOf(":");
-    issues.push(
-      issue(
-        "wiki-validation",
-        separator === -1 ? "." : message.slice(0, separator),
-        separator === -1 ? message : message.slice(separator + 1).trim(),
-      ),
-    );
+    add("wiki-validation", separator === -1 ? "." : message.slice(0, separator),
+      separator === -1 ? message : message.slice(separator + 1).trim());
   }
-  const workstreams = await validateWorkstreams(absoluteRoot, issues);
+  let contract;
+  try {
+    contract = await loadRiskContract(example ? undefined : path.join(absoluteRoot, "schemas"));
+  } catch (error) {
+    add(modelIssue(error, "schemas", "invalid-risk-contract"));
+  }
+  const records = await validateWorkstreams(absoluteRoot, raw, contract, add);
+  await validateContent(absoluteRoot, records, raw, add);
   if (mode === "readiness") {
-    await validateReadiness(absoluteRoot, workstreams, issues);
+    const selected = records.workstreams.filter((stream) => !workstreamId || stream.workstreamId === workstreamId);
+    if (!selected.length) add("no-workstreams", "workstreams", `no valid workstream selected${workstreamId ? ` for ${workstreamId}` : ""}`);
+    if (contract) {
+      for (const stream of selected) await validateReadiness(absoluteRoot, stream, target, contract, add);
+    }
   }
-  return sortIssues(issues);
+  return issues.sort((a, b) => a.source.localeCompare(b.source) || a.code.localeCompare(b.code) ||
+    a.message.localeCompare(b.message));
 }
 
 async function main() {
-  const rootIndex = process.argv.indexOf("--root");
-  const modeIndex = process.argv.indexOf("--mode");
-  if (rootIndex === -1 || !process.argv[rootIndex + 1]) {
-    console.error("usage: node scripts/validate-toolkit.mjs --root <path> --mode structural|readiness");
+  const flags = new Map([["--root", "root"], ["--mode", "mode"], ["--target", "target"],
+    ["--workstream", "workstreamId"], ["--scope", "scope"]]);
+  const args = Object.create(null);
+  const input = process.argv.slice(2);
+  for (let index = 0; index < input.length; index += 2) {
+    const key = flags.get(input[index]);
+    const value = input[index + 1];
+    if (!key || !value || value.startsWith("--") || Object.hasOwn(args, key)) {
+      console.error("usage: node scripts/validate-toolkit.mjs --root <path> [--mode structural|readiness] [--target <transition>] [--workstream WS-####] [--scope toolkit|example]");
+      process.exitCode = 2;
+      return;
+    }
+    args[key] = value;
+  }
+  if (!args.root) {
+    console.error("--root is required");
     process.exitCode = 2;
     return;
   }
-  const result = await validateToolkit({
-    root: process.argv[rootIndex + 1],
-    mode: modeIndex === -1 ? "structural" : process.argv[modeIndex + 1],
-  });
-  for (const problem of result) {
-    console.log(`${problem.source}: ${problem.code}: ${problem.message}`);
-  }
+  const result = await validateToolkit(args);
+  for (const problem of result) console.log(`${problem.source}: ${problem.code}: ${problem.message}`);
   process.exitCode = result.length ? 1 : 0;
 }
 

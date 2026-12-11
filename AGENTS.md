@@ -117,7 +117,8 @@ The toolkit uses Node.js 22 or newer and no external runtime dependencies.
 npm test
 npm run validate:wiki
 node scripts\validate-toolkit.mjs --root . --mode structural
-node scripts\validate-toolkit.mjs --root . --mode readiness
+node scripts\validate-toolkit.mjs --root . --mode readiness --target implementing --workstream WS-0001
+node scripts\validate-toolkit.mjs --root . --mode readiness --target integrating --workstream WS-0001
 ```
 
 Use `--mode structural` during active clarification and planning. Use

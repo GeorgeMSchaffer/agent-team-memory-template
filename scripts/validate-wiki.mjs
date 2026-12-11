@@ -1,4 +1,4 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,6 +43,11 @@ function isTemplate(root, file) {
   return path.relative(root, file).split(path.sep).includes("templates");
 }
 
+function isEmbeddedExample(root, file) {
+  const [first] = path.relative(root, file).split(path.sep);
+  return path.basename(root) !== "examples" && first === "examples";
+}
+
 function withoutComments(text) {
   return text.replace(/<!--[\s\S]*?-->/g, "");
 }
@@ -55,6 +60,12 @@ function withoutCode(text) {
 
 async function filesUnder(root) {
   const output = [];
+  try {
+    if (!(await lstat(root)).isDirectory()) return output;
+  } catch (error) {
+    if (error.code === "ENOENT") return output;
+    throw error;
+  }
   async function visit(directory) {
     let entries;
     try {
@@ -65,8 +76,8 @@ async function filesUnder(root) {
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const file = path.join(directory, entry.name);
-      if (entry.isDirectory()) await visit(file);
-      else output.push(file);
+      if (entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules") await visit(file);
+      else if (entry.isFile()) output.push(file);
     }
   }
   await visit(root);
@@ -90,12 +101,13 @@ async function read(file) {
 }
 
 function frontmatter(text) {
-  if (!text.startsWith("---\n")) return [null, "malformed raw frontmatter"];
-  const rest = text.slice(4);
+  const opening = /^---\r?\n/.exec(text);
+  if (!opening) return [null, "malformed raw frontmatter"];
+  const rest = text.slice(opening[0].length);
   const match = /^---[ \t]*$/m.exec(rest);
   if (!match) return [null, "malformed raw frontmatter"];
   const body = rest.slice(0, match.index);
-  const fields = {};
+  const fields = Object.create(null);
   let malformed = false;
   for (const line of body.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -124,7 +136,7 @@ function validDate(value) {
   );
 }
 
-async function validateRequired(root, errors) {
+async function validateRequired(root, errors, example) {
   for (const directory of ["raw", "wiki"]) {
     try {
       if (!(await stat(path.join(root, directory))).isDirectory()) {
@@ -134,9 +146,9 @@ async function validateRequired(root, errors) {
       errors.push(`${directory}: missing required directory`);
     }
   }
-  const isExamples =
+  const isExamples = example ?? (
     path.basename(root) === "examples" ||
-    (path.basename(root) === "end-to-end" && path.basename(path.dirname(root)) === "examples");
+    (path.basename(root) === "end-to-end" && path.basename(path.dirname(root)) === "examples"));
   const required = isExamples ? EXAMPLES_REQUIRED_FILES : REQUIRED_FILES;
   for (const item of required) {
     if (!(await isFile(path.join(root, item)))) errors.push(`${item}: missing required file`);
@@ -144,8 +156,10 @@ async function validateRequired(root, errors) {
   return isExamples;
 }
 
-async function rawSources(root, errors) {
+export async function inspectRawSources(root) {
+  const errors = [];
   const sources = new Map();
+  const invalid = new Set();
   const rawDirectory = path.join(root, "raw");
   for (const file of (await filesUnder(rawDirectory)).filter((item) => item.endsWith(".md"))) {
     const itemRelative = relative(root, file);
@@ -165,6 +179,7 @@ async function rawSources(root, errors) {
       errors.push(`${itemRelative}: ${frontmatterProblem}`);
       continue;
     }
+    const before = errors.length;
     const missing = EXPECTED_FRONTMATTER.filter((field) => !Object.hasOwn(fields, field));
     const extra = Object.keys(fields).filter((field) => !EXPECTED_FRONTMATTER.includes(field)).sort();
     if (missing.length || extra.length) {
@@ -182,33 +197,31 @@ async function rawSources(root, errors) {
     if (!fields.title?.trim()) errors.push(`${itemRelative}: raw title is empty`);
     if (!validDate(fields.captured_on ?? "")) errors.push(`${itemRelative}: invalid captured_on`);
     if (!fields.original_source?.trim()) errors.push(`${itemRelative}: raw original_source is empty`);
+    if (!["active", "superseded"].includes(fields.status)) {
+      errors.push(`${itemRelative}: invalid raw status`);
+    } else if (fields.status === "active" && fields.superseded_by !== "null") {
+      errors.push(`${itemRelative}: active source has superseded_by`);
+    } else if (fields.status === "superseded" && !/^RAW-\d{4}$/.test(fields.superseded_by ?? "")) {
+      errors.push(`${itemRelative}: superseded source has invalid successor`);
+    }
     if (sources.has(identifier)) {
       errors.push(`${itemRelative}: duplicate raw id ${identifier}`);
-    } else {
-      sources.set(identifier, { file, fields });
+      invalid.add(identifier);
+    } else if (errors.length === before) {
+      sources.set(identifier, { file, fields, text });
     }
   }
-  return sources;
+  for (const id of invalid) sources.delete(id);
+  validateSupersession(root, sources, errors);
+  return { sources, errors };
 }
 
 function validateSupersession(root, sources, errors) {
   for (const identifier of [...sources.keys()].sort()) {
     const { file, fields } = sources.get(identifier);
     const itemRelative = relative(root, file);
-    if (!["active", "superseded"].includes(fields.status)) {
-      errors.push(`${itemRelative}: invalid raw status`);
-    }
-    if (fields.status === "active" && fields.superseded_by !== "null") {
-      errors.push(`${itemRelative}: active source has superseded_by`);
-    }
-    if (fields.status === "superseded") {
-      if (!/^RAW-\d{4}$/.test(fields.superseded_by ?? "")) {
-        errors.push(`${itemRelative}: superseded source has invalid successor`);
-      } else if (!sources.has(fields.superseded_by)) {
-        errors.push(
-          `${itemRelative}: supersession target ${fields.superseded_by} does not exist`,
-        );
-      }
+    if (fields.status === "superseded" && !sources.has(fields.superseded_by)) {
+      errors.push(`${itemRelative}: supersession target ${fields.superseded_by} does not exist`);
     }
     const seen = new Set();
     let current = identifier;
@@ -227,7 +240,7 @@ function validateSupersession(root, sources, errors) {
 
 async function validateLinksAndCitations(root, sources, errors) {
   for (const file of (await filesUnder(root)).filter((item) => item.endsWith(".md"))) {
-    if (isTemplate(root, file)) continue;
+    if (isTemplate(root, file) || isEmbeddedExample(root, file)) continue;
     const [text, problem] = await read(file);
     const itemRelative = relative(root, file);
     if (problem) {
@@ -265,7 +278,7 @@ async function validateSourcesSections(root, errors) {
     if (isTemplate(root, file) || SCAFFOLD_WIKI_FILES.has(path.basename(file))) continue;
     const [text, problem] = await read(file);
     if (problem) continue;
-    const lines = withoutCode(text).split(/\r?\n/);
+    const lines = withoutComments(text).split(/\r?\n/);
     const sourceIndex = lines.findIndex((line) => line.trim() === "## Sources");
     const itemRelative = relative(root, file);
     if (sourceIndex === -1) {
@@ -331,15 +344,15 @@ async function validateLog(root, errors) {
   }
 }
 
-export async function validateRoot(value) {
+export async function validateRoot(value, { example, raw } = {}) {
   const root = path.resolve(value);
   const errors = [];
-  const isExamples = await validateRequired(root, errors);
-  const sources = await rawSources(root, errors);
+  const isExamples = await validateRequired(root, errors, example);
+  const { sources, errors: rawErrors } = raw ?? await inspectRawSources(root);
+  errors.push(...rawErrors);
   if (isExamples && sources.size === 0) {
     errors.push("raw: examples root requires at least one live raw source");
   }
-  validateSupersession(root, sources, errors);
   await validateLinksAndCitations(root, sources, errors);
   await validateSourcesSections(root, errors);
   await validateTitles(root, errors);

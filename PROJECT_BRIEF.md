@@ -39,7 +39,7 @@ without depending on one agent host or specification format.
 
 ## Evidence
 
-- `DEC-0001`: approved three-layer memory direction.
+- [Wiki contract](wiki/README.md): three-layer memory conventions.
 - `docs/superpowers/specs/2026-12-03-agentic-delivery-toolkit-design.md`:
   approved portable delivery-toolkit design.
 

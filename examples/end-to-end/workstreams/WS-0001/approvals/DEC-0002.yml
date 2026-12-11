@@ -2,11 +2,11 @@
 record_id: DEC-0002
 workstream_id: WS-0001
 artifact_path: workstreams/WS-0001/plan.md
-artifact_sha256: 0000000000000000000000000000000000000000000000000000000000000000
+artifact_sha256: 7754e805970b19025462ae16e6bcd6a03955ff9bf8b59a42081bc9b74a8e11d5
 decision: approved
 approved_by: Example Product Owner
 approved_at: 2026-12-11
 scope_summary: Approve the bounded implementation and verification plan
 evidence:
-  - raw/RAW-0001-notification-request.md
+  - raw/RAW-0002-notification-decisions.md
 ---

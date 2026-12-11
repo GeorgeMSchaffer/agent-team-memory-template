@@ -13,16 +13,30 @@ assignment has a bounded file and behavior scope.
 3. **Reviewer: review** — move to `reviewing` and report evidence-based findings.
 4. **QA: verify behavior** — test acceptance criteria independently. QA never
    fixes application code to make a check pass.
-5. **Producer: integrate** — move to `integrating` only after the risk-required
-   review and QA records exist.
+5. **Producer: integrate** — move to `integrating` only when readiness confirms
+   the required review and QA outcomes on the verified candidate.
 
 ## Required artifacts by risk level
 
 - All profiles: implementation notes and `verification.md`.
-- `high-low` and `low-high`: independent `review.md`.
-- `high-high`: independent `review.md` and `qa-report.md`.
-- Security, privacy, authentication, payment, migration, or destructive-data
-  work: `specialist-review.md`.
+- `high-low`: independent `review.md`.
+- `low-high`: Producer clarification, a Dev spike as needed, and optional independent review.
+- `high-high`: independent `review.md`, `qa-report.md`, and `specialist-review.md`.
+- Any [specialist trigger](../schemas/risk-profile.yml) requires
+  `specialist-review.md` regardless of profile.
+
+Classify impact as high when failure would materially affect deployed behavior,
+users, data, or cross-component contracts. Classify uncertainty as high when
+behavior, approach, or verification remains materially unproven. Producer
+records the rationale; a human must approve exceptions in a decision that
+fingerprints the exact state record and states the override reason.
+
+Record a full candidate Git revision in `state.yml`. Reports must cite the
+current plan approval ID, plan SHA-256, and the same candidate revision.
+Verification and QA must pass; review and specialist review must be clear.
+Reports must have no unresolved blockers, and verification must show passes
+for every check named in the approved plan. Record named owners: Dev cannot
+also report the independent review, specialist review, or QA outcome.
 
 ## Human decision points
 
@@ -44,8 +58,9 @@ request to the responsible role.
 ## Validation
 
 ```powershell
-node scripts\validate-toolkit.mjs --root . --mode readiness
+node scripts\validate-toolkit.mjs --root . --mode readiness --target verifying
+node scripts\validate-toolkit.mjs --root . --mode readiness --target integrating
 ```
 
-See the [QA template](../templates/qa-report.md) and
-[review template](../templates/review.md).
+See the [verification](../templates/verification.md), [QA](../templates/qa-report.md),
+[review](../templates/review.md), and [specialist](../templates/specialist-review.md) templates.

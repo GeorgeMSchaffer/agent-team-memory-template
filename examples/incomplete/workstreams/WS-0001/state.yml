@@ -1,0 +1,19 @@
+---
+workstream_id: WS-0001
+owner: Example Producer
+status: clarifying
+artifacts:
+  - workstreams/WS-0001/intake.md
+evidence:
+  - raw/RAW-0001-settings-request.md
+approvals:
+impact: low
+uncertainty: high
+risk_rationale: A small settings surface has an unresolved default for existing accounts
+specialist_triggers:
+  - privacy
+overrides:
+blockers:
+revision:
+next_action: Present the default choices to the product owner before drafting the design
+---

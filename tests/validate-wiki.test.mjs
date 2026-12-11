@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import { validateRoot } from "../scripts/validate-wiki.mjs";
+
+const fixtures = [];
+async function fixture() {
+  const root = await mkdtemp(path.resolve(".toolkit-test-wiki-"));
+  fixtures.push(root);
+  return root;
+}
+after(() => Promise.all(fixtures.map((root) => rm(root, { recursive: true, force: true }))));
 
 async function write(root, relative, content) {
   const file = path.join(root, relative);
@@ -13,7 +20,7 @@ async function write(root, relative, content) {
 }
 
 async function validRoot() {
-  const root = await mkdtemp(path.join(tmpdir(), "validate-wiki-"));
+  const root = await fixture();
   for (const relative of [
     "raw/README.md",
     "raw/templates/source.md",
@@ -115,7 +122,7 @@ test("checks supersession chains, duplicate titles, and log order", async () => 
 });
 
 test("examples root needs only core files and one live raw source", async () => {
-  const parent = await mkdtemp(path.join(tmpdir(), "validate-examples-"));
+  const parent = await fixture();
   const root = path.join(parent, "examples");
   for (const relative of ["raw/README.md", "wiki/index.md", "wiki/log.md", "wiki/overview.md"]) {
     await write(root, relative, `# ${relative}\n`);
@@ -129,7 +136,7 @@ test("examples root needs only core files and one live raw source", async () => 
 });
 
 test("examples root reports missing core files and live evidence", async () => {
-  const parent = await mkdtemp(path.join(tmpdir(), "validate-examples-"));
+  const parent = await fixture();
   const root = path.join(parent, "examples");
   const errors = await validateRoot(root);
   assert.ok(errors.includes("wiki/index.md: missing required file"));
@@ -166,6 +173,23 @@ test("generated pages require a cited Sources section", async () => {
     errors.includes("wiki/empty-sources.md: ## Sources has no RAW-#### or DEC-#### citation"),
   );
   assert.ok(!errors.some((error) => error.startsWith("wiki/decision-source.md:")));
+});
+
+test("raw frontmatter and backticked wiki sources accept CRLF", async () => {
+  const root = await validRoot();
+  await write(
+    root,
+    "raw/RAW-0001-source.md",
+    "---\r\nid: RAW-0001\r\ntitle: Source\r\ncaptured_on: 2026-01-01\r\n"
+      + "original_source: notes\r\nstatus: active\r\nsuperseded_by: null\r\n---\r\n"
+      + "# Source\r\n",
+  );
+  await write(
+    root,
+    "wiki/crlf-sources.md",
+    "# CRLF Sources\r\n\r\n## Sources\r\n- `RAW-0001`\r\n",
+  );
+  assert.deepEqual(await validateRoot(root), []);
 });
 
 test("enforces raw frontmatter, filename, id, and supersession contracts", async () => {

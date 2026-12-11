@@ -8,6 +8,7 @@ artifacts:
   - workstreams/WS-0001/open-question.md
   - workstreams/WS-0001/design.md
   - workstreams/WS-0001/plan.md
+  - workstreams/WS-0001/dev-handoff.md
   - workstreams/WS-0001/verification.md
   - workstreams/WS-0001/review.md
   - workstreams/WS-0001/qa-report.md
@@ -16,14 +17,18 @@ artifacts:
   - workstreams/WS-0001/memory-update.md
 evidence:
   - raw/RAW-0001-notification-request.md
+  - raw/RAW-0002-notification-decisions.md
 approvals:
   - DEC-0001
   - DEC-0002
   - DEC-0003
 impact: high
 uncertainty: high
-security: false
-privacy: true
+risk_rationale: Persistent consent affects existing users and requires coordinated changes across web and iOS
+specialist_triggers:
+  - privacy
 overrides:
-next_action: Integrate through the target repository's normal policy
+blockers:
+revision: ae9b7c13d7ab4f0e2d38c6121ea9c74bd82f350e
+next_action: Consult the canonical consent page before changing notification defaults
 ---

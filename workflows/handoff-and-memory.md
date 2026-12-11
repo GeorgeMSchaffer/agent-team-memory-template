@@ -42,7 +42,7 @@ workstream artifacts.
 ## Validation
 
 ```powershell
-node scripts\validate-toolkit.mjs --root . --mode readiness
+node scripts\validate-toolkit.mjs --root . --mode readiness --target complete
 ```
 
 Use [the progress handoff](../templates/progress-handoff.md) and

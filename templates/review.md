@@ -1,3 +1,11 @@
+---
+plan_approval: DEC-0000
+plan_sha256: 0000000000000000000000000000000000000000000000000000000000000000
+revision: 0000000000000000000000000000000000000000
+reported_by: Replace with the independent reviewer
+outcome: pending
+blockers:
+---
 # Review: <topic>
 
 ## Scope reviewed

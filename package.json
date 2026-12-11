@@ -6,6 +6,8 @@
     "test": "node --test",
     "validate:wiki": "node scripts/validate-wiki.mjs --root .",
     "validate:toolkit": "node scripts/validate-toolkit.mjs --root . --mode structural",
+    "validate:example:structural": "node scripts/validate-toolkit.mjs --root examples/end-to-end --scope example --mode structural",
+    "validate:example:readiness": "node scripts/validate-toolkit.mjs --root examples/end-to-end --scope example --mode readiness --target complete",
     "bootstrap": "node scripts/bootstrap-toolkit.mjs"
   },
   "engines": {

@@ -1,3 +1,10 @@
+---
+checks:
+  - notification-preference.test
+  - account-settings.test
+  - full-suite
+  - web-ios-behavior
+---
 # Plan: Notification Preferences
 
 1. Add the persistence field with a safe opt-in default.

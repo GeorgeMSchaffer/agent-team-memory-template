@@ -14,15 +14,16 @@ risk classification are durable.
 3. **Producer and Dev: plan** — split the approved design into tasks, acceptance
    criteria, verification, ownership, and dependencies. Set the state to
    `planning`.
-4. **Human: approve plan** — fingerprint `plan.md` in a separate approval when
-   the implementation boundary or risk changes materially.
+4. **Human: approve plan** — approve the exact fingerprint of `plan.md`
+   separately before implementation. Reapprove it after any edit.
 
 ## Required artifacts by risk level
 
 - All profiles: design and plan.
-- `high-low`, `low-high`, and `high-high`: independent reviewer involvement.
+- `high-low` and `high-high`: plan for independent review. It is optional
+  for `low-low` and `low-high`.
 - `high-high`: QA and relevant specialist planning.
-- Security or privacy scope: a specialist review trigger.
+- Record any [specialist triggers](../schemas/risk-profile.yml) in state.
 
 ## Human decision points
 
@@ -44,7 +45,8 @@ missing, remain blocked. Editing an approved design requires a new approval.
 ## Validation
 
 ```powershell
-node scripts\validate-toolkit.mjs --root . --mode readiness
+node scripts\validate-toolkit.mjs --root . --mode readiness --target planning
+node scripts\validate-toolkit.mjs --root . --mode readiness --target implementing
 ```
 
 Use [the plan template](../templates/work-plan.md) and

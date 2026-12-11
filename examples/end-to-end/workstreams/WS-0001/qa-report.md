@@ -1,3 +1,11 @@
+---
+plan_approval: DEC-0002
+plan_sha256: 7754e805970b19025462ae16e6bcd6a03955ff9bf8b59a42081bc9b74a8e11d5
+revision: ae9b7c13d7ab4f0e2d38c6121ea9c74bd82f350e
+reported_by: Example QA
+outcome: pass
+blockers:
+---
 # QA Report
 
 ## Scope

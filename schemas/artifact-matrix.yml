@@ -1,37 +1,19 @@
-required_artifacts:
-  low-low:
-    - intake.md
-    - project-brief.md
-    - design.md
-    - plan.md
-    - verification.md
-    - handoff.md
-    - memory-update.md
-  high-low:
-    - intake.md
-    - project-brief.md
-    - design.md
-    - plan.md
-    - verification.md
-    - review.md
-    - handoff.md
-    - memory-update.md
-  low-high:
-    - intake.md
-    - project-brief.md
-    - design.md
-    - plan.md
-    - verification.md
-    - review.md
-    - handoff.md
-    - memory-update.md
-  high-high:
-    - intake.md
-    - project-brief.md
-    - design.md
-    - plan.md
-    - verification.md
-    - review.md
-    - qa-report.md
-    - handoff.md
-    - memory-update.md
+---
+planning:
+  - intake.md
+  - project-brief.md
+  - design.md
+implementing:
+  - plan.md
+verifying:
+  - verification.md
+reviewing:
+integrating:
+complete:
+  - handoff.md
+  - memory-update.md
+integration_reports:
+  independent_review: review.md
+  qa: qa-report.md
+  specialist_review: specialist-review.md
+---

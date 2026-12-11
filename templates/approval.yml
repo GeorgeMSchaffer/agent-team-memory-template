@@ -4,9 +4,10 @@ workstream_id: WS-0000
 artifact_path: workstreams/WS-0000/design.md
 artifact_sha256: 0000000000000000000000000000000000000000000000000000000000000000
 decision: approved
-approved_by: Replace with the user or designated human
+approved_by: Replace with the identity of the user or designated human
 approved_at: YYYY-MM-DD
 scope_summary: Replace with the exact approved scope
 evidence:
   - raw/RAW-0000-source.md
+superseded_by: null
 ---
