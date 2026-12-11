@@ -2,6 +2,12 @@
 
 Reusable Markdown memory and delivery template for agentic development teams.
 
+## Resume active work
+
+Read [HANDOFF.md](HANDOFF.md) before continuing the current implementation.
+It records the current branch state, verified commands, exclusions, two
+remaining review blockers, and the exact next action.
+
 ## Runtime
 
 The executable toolkit uses Node.js 22 or newer and the built-in Node.js test
