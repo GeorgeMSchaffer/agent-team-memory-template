@@ -1,0 +1,75 @@
+profiles:
+  low-low:
+    impact: low
+    uncertainty: low
+    independent_review: false
+    qa: false
+    specialist_review: false
+    allowed_states:
+      - captured
+      - clarifying
+      - scoped
+      - designing
+      - planning
+      - implementing
+      - verifying
+      - reviewing
+      - integrating
+      - complete
+      - blocked
+  high-low:
+    impact: high
+    uncertainty: low
+    independent_review: true
+    qa: false
+    specialist_review: false
+    allowed_states:
+      - captured
+      - clarifying
+      - scoped
+      - designing
+      - planning
+      - implementing
+      - verifying
+      - reviewing
+      - integrating
+      - complete
+      - blocked
+  low-high:
+    impact: low
+    uncertainty: high
+    independent_review: false
+    qa: false
+    specialist_review: false
+    allowed_states:
+      - captured
+      - clarifying
+      - scoped
+      - designing
+      - planning
+      - implementing
+      - verifying
+      - reviewing
+      - integrating
+      - complete
+      - blocked
+  high-high:
+    impact: high
+    uncertainty: high
+    independent_review: true
+    qa: true
+    specialist_review: true
+    allowed_states:
+      - captured
+      - clarifying
+      - scoped
+      - designing
+      - planning
+      - implementing
+      - verifying
+      - reviewing
+      - integrating
+      - complete
+      - blocked
+
+security_privacy_override: specialist_review

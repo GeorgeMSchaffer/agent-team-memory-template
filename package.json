@@ -1,0 +1,14 @@
+{
+  "name": "agent-team-memory-template",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "validate:wiki": "node scripts/validate-wiki.mjs --root .",
+    "validate:toolkit": "node scripts/validate-toolkit.mjs --root . --mode structural",
+    "bootstrap": "node scripts/bootstrap-toolkit.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

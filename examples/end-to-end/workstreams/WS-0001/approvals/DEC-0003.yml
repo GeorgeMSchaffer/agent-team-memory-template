@@ -1,0 +1,12 @@
+---
+record_id: DEC-0003
+workstream_id: WS-0001
+artifact_path: workstreams/WS-0001/open-question.md
+artifact_sha256: 0000000000000000000000000000000000000000000000000000000000000000
+decision: approved
+approved_by: Example Product Owner
+approved_at: 2026-12-11
+scope_summary: Resolve product updates to an opt-in default
+evidence:
+  - raw/RAW-0001-notification-request.md
+---

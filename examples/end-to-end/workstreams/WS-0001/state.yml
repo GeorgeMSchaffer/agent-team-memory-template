@@ -1,0 +1,29 @@
+---
+workstream_id: WS-0001
+owner: producer
+status: complete
+artifacts:
+  - workstreams/WS-0001/intake.md
+  - workstreams/WS-0001/project-brief.md
+  - workstreams/WS-0001/open-question.md
+  - workstreams/WS-0001/design.md
+  - workstreams/WS-0001/plan.md
+  - workstreams/WS-0001/verification.md
+  - workstreams/WS-0001/review.md
+  - workstreams/WS-0001/qa-report.md
+  - workstreams/WS-0001/specialist-review.md
+  - workstreams/WS-0001/handoff.md
+  - workstreams/WS-0001/memory-update.md
+evidence:
+  - raw/RAW-0001-notification-request.md
+approvals:
+  - DEC-0001
+  - DEC-0002
+  - DEC-0003
+impact: high
+uncertainty: high
+security: false
+privacy: true
+overrides:
+next_action: Integrate through the target repository's normal policy
+---

@@ -287,8 +287,8 @@ agent-team-memory-template/
 │   ├── risk-profile.yml
 │   └── assignment.yml
 ├── scripts/
-│   ├── bootstrap.py
-│   └── validate_toolkit.py
+│   ├── bootstrap-toolkit.mjs
+│   └── validate-toolkit.mjs
 ├── raw/
 ├── wiki/
 ├── examples/
@@ -370,8 +370,9 @@ The v1 implementation should include:
 
 ## Implementation Calls
 
-- Use Python for validation and bootstrap because the repository already uses
-  Python and the standard library can keep adoption lightweight.
+- Use dependency-free Node.js for validation and bootstrap. Node.js is available
+  across the supported agent hosts and provides sufficient filesystem, crypto,
+  and test capabilities through its standard library.
 - Use YAML for the small amount of structured risk or assignment metadata, but
   keep source documents readable as Markdown.
 - Keep the runtime-independent toolkit as the core product. Do not add a host
@@ -391,6 +392,8 @@ These decisions close ambiguities identified during design review:
 4. Minimum artifacts and gates are defined by risk level.
 5. Structural validation is distinct from implementation/integration
    readiness, so valid intermediate states do not fail normal CI.
+6. All repository tooling uses Node.js 22 and the built-in `node:test` runner;
+   no alternate scripting runtime is part of the toolkit.
 
 ## Future After v1
 

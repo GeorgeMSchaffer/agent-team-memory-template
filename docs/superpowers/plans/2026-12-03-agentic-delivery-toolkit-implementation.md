@@ -4,9 +4,9 @@
 
 **Goal:** Turn the repository's LLM wiki template into a tested, host-neutral agentic delivery toolkit with explicit scope gates, bounded team roles, risk-scaled artifacts, multiple concurrent workstreams, and deterministic validation.
 
-**Architecture:** The core stays as portable Markdown and small YAML-like structured records. Python validators enforce structural integrity and delivery readiness, a bootstrap script copies the toolkit into another repository, and a worked example demonstrates the complete lifecycle from rough input through memory update.
+**Architecture:** The core stays as portable Markdown and small YAML-like structured records. Node.js validators enforce structural integrity and delivery readiness, a bootstrap script copies the toolkit into another repository, and a worked example demonstrates the complete lifecycle from rough input through memory update.
 
-**Tech Stack:** Python 3 standard library, `unittest`, Markdown/YAML-compatible frontmatter, GitHub Actions, and GitHub-Flavored Markdown.
+**Tech Stack:** Node.js 22, the built-in `node:test` runner, Markdown/YAML-compatible frontmatter, GitHub Actions, and GitHub-Flavored Markdown.
 
 **Spec:** `docs/superpowers/specs/2026-12-03-agentic-delivery-toolkit-design.md`
 
@@ -26,9 +26,9 @@
 ## Review Focus
 
 - **Untrusted frontmatter and YAML-like values:** unsupported tags, duplicate keys, missing delimiters, and malformed values must fail without executing or silently coercing input.
-  - Covered by Task 1 tests for `parse_structured_record`.
+  - Covered by Task 1 tests for `parseStructuredRecord`.
 - **Approval spoofing:** an agent-editable marker, mismatched artifact hash, or stale approval must not satisfy readiness.
-  - Covered by Task 3 tests for `validate_readiness`.
+  - Covered by Task 3 tests for `validateReadiness`.
 - **Concurrent workstream collision:** duplicate IDs, overlapping artifact ownership, or references to another stream must be reported deterministically.
   - Covered by Tasks 2 and 3 validator tests.
 - **Risk shortcuts:** low risk may omit high-risk-only artifacts, but cannot omit its own minimum set; unapproved overrides cannot reduce gates.
@@ -42,9 +42,9 @@
 
 ```text
 scripts/
-├── toolkit_model.py       # Restricted structured-record parser and domain models
-├── validate_toolkit.py    # Structural and readiness validation
-└── bootstrap_toolkit.py   # Safe adoption into another repository
+├── toolkit-model.mjs       # Restricted structured-record parser and domain models
+├── validate-toolkit.mjs    # Structural and readiness validation
+└── bootstrap-toolkit.mjs   # Safe adoption into another repository
 
 agents/
 ├── producer.md
@@ -78,9 +78,9 @@ examples/
 └── end-to-end/
 
 tests/
-├── test_toolkit_model.py
-├── test_validate_toolkit.py
-└── test_bootstrap_toolkit.py
+├── toolkit-model.test.mjs
+├── validate-toolkit.test.mjs
+└── bootstrap-toolkit.test.mjs
 ```
 
 `AGENTS.md`, `PROJECT_BRIEF.md`, `README.md`, `.github/workflows/toolkit-validation.yml`, and the existing wiki contract are updated or created where noted below.
@@ -90,23 +90,23 @@ tests/
 ### Task 1: Define safe structured records and domain state
 
 **Files:**
-- Create: `scripts/toolkit_model.py`
-- Test: `tests/test_toolkit_model.py`
+- Create: `scripts/toolkit-model.mjs`
+- Test: `tests/toolkit-model.test.mjs`
 
 **Interfaces:**
 - Consumes: UTF-8 text and a source path.
-- Produces: `parse_structured_record(text: str, source: str) -> StructuredRecord`.
-- Produces: `load_workstream(path: Path) -> Workstream`.
-- Produces: `load_approval(path: Path) -> Approval`.
-- Produces: `fingerprint_file(path: Path) -> str`.
+- Produces: `parseStructuredRecord(text, source) -> StructuredRecord`.
+- Produces: `loadWorkstream(path) -> Promise<Workstream>`.
+- Produces: `loadApproval(path) -> Promise<Approval>`.
+- Produces: `fingerprintFile(path) -> Promise<string>`.
 
 - [ ] **Step 1: Write failing parser tests**
 
-```python
-def test_parse_structured_record_reads_scalars_and_lists()
-def test_parse_structured_record_rejects_duplicate_keys()
-def test_parse_structured_record_rejects_unsupported_yaml_tags()
-def test_parse_structured_record_rejects_missing_header_or_footer()
+```javascript
+test("parseStructuredRecord reads scalars and lists", () => {});
+test("parseStructuredRecord rejects duplicate keys", () => {});
+test("parseStructuredRecord rejects unsupported YAML tags", () => {});
+test("parseStructuredRecord rejects missing delimiters", () => {});
 ```
 
 Assertions must pin one successful record and exact error categories:
@@ -114,10 +114,10 @@ Assertions must pin one successful record and exact error categories:
 
 - [ ] **Step 2: Write failing model tests**
 
-```python
-def test_load_workstream_requires_stable_id_and_owned_files()
-def test_load_approval_requires_attribution_and_artifact_fingerprint()
-def test_fingerprint_file_is_stable_and_content_sensitive()
+```javascript
+test("loadWorkstream requires stable ID and owned files", async () => {});
+test("loadApproval requires attribution and artifact fingerprint", async () => {});
+test("fingerprintFile is stable and content-sensitive", async () => {});
 ```
 
 The test records must include `WS-0001`, `DEC-0001`, and SHA-256 values.
@@ -125,9 +125,9 @@ The test records must include `WS-0001`, `DEC-0001`, and SHA-256 values.
 - [ ] **Step 3: Run focused tests to verify failure**
 
 Run:
-`python -m unittest tests.test_toolkit_model -v`
+`node --test tests/toolkit-model.test.mjs -v`
 
-Expected: FAIL because `scripts.toolkit_model` does not exist.
+Expected: FAIL because `scripts/toolkit-model.mjs` does not exist.
 
 - [ ] **Step 4: Implement the restricted record parser and models**
 
@@ -146,7 +146,7 @@ source, and message.
 - [ ] **Step 5: Run model tests to verify pass**
 
 Run:
-`python -m unittest tests.test_toolkit_model -v`
+`node --test tests/toolkit-model.test.mjs -v`
 
 Expected: all Task 1 tests PASS.
 
@@ -155,36 +155,36 @@ Expected: all Task 1 tests PASS.
 ### Task 2: Implement structural validation
 
 **Files:**
-- Create: `scripts/validate_toolkit.py`
-- Modify: `scripts/validate_wiki.py`
-- Create: `tests/test_validate_toolkit.py`
-- Test: `tests/test_validate_toolkit.py`
+- Create: `scripts/validate-toolkit.mjs`
+- Modify: `scripts/validate-wiki.mjs`
+- Create: `tests/validate-toolkit.test.mjs`
+- Test: `tests/validate-toolkit.test.mjs`
 
 **Interfaces:**
-- Consumes: `scripts.toolkit_model.load_workstream`,
-  `scripts.validate_wiki.validate_root`.
-- Produces: `validate_toolkit(root: Path, mode: Literal["structural", "readiness"]) -> list[ValidationIssue]`.
-- Produces: CLI `python scripts\validate_toolkit.py --root <path> --mode structural`.
+- Consumes: `loadWorkstream` from `scripts/toolkit-model.mjs` and
+  `validateRoot` from `scripts/validate-wiki.mjs`.
+- Produces: `validateToolkit({ root, mode }) -> Promise<ValidationIssue[]>`.
+- Produces: CLI `node scripts\validate-toolkit.mjs --root <path> --mode structural`.
 
 - [ ] **Step 1: Write failing structural tests**
 
-```python
-def test_structural_mode_accepts_valid_in_progress_workstream()
-def test_structural_mode_reports_duplicate_workstream_ids()
-def test_structural_mode_reports_unresolved_and_broken_references()
-def test_structural_mode_runs_existing_wiki_validation()
-def test_structural_errors_are_sorted_by_path_rule_and_message()
+```javascript
+test("structural mode accepts a valid in-progress workstream", async () => {});
+test("structural mode reports duplicate workstream IDs", async () => {});
+test("structural mode reports unresolved and broken references", async () => {});
+test("structural mode runs existing wiki validation", async () => {});
+test("structural errors are sorted by path, rule, and message", async () => {});
 ```
 
-Create fixtures directly in `tempfile.TemporaryDirectory()` to avoid depending
+Create fixtures under `mkdtemp()` temporary directories to avoid depending
 on the repository example.
 
 - [ ] **Step 2: Run structural tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateStructuralTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateStructuralTests -v`
 
-Expected: FAIL because `scripts.validate_toolkit` does not exist.
+Expected: FAIL because `scripts/validate-toolkit.mjs` does not exist.
 
 - [ ] **Step 3: Implement structural validation**
 
@@ -198,20 +198,20 @@ Validate:
   `complete`, `blocked`;
 - required scalar fields and owned-artifact paths;
 - Markdown links, raw citations, and wiki sources through the existing
-  `validate_wiki` API;
+  `validateRoot` API;
 - references to known `WS-####`, `RAW-####`, and `DEC-####` records;
 - stable sorting by relative path, rule code, then message.
 
 - [ ] **Step 4: Integrate the existing wiki validator without duplicate traversal**
 
-Refactor `scripts/validate_wiki.py` only enough to keep
-`validate_root(root)` stable and make toolkit validation call it once.
+Refactor `scripts/validate-wiki.mjs` only enough to keep
+`validateRoot(root)` stable and make toolkit validation call it once.
 Do not change its public behavior or existing tests.
 
 - [ ] **Step 5: Run structural and existing wiki tests**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateStructuralTests tests.test_validate_wiki -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateStructuralTests tests/validate-wiki.test.mjs -v`
 
 Expected: PASS with the existing wiki behavior unchanged.
 
@@ -222,10 +222,10 @@ Expected: PASS with the existing wiki behavior unchanged.
 **Files:**
 - Create: `schemas/risk-profile.yml`
 - Create: `schemas/artifact-matrix.yml`
-- Modify: `scripts/toolkit_model.py`
-- Modify: `scripts/validate_toolkit.py`
-- Modify: `tests/test_toolkit_model.py`
-- Modify: `tests/test_validate_toolkit.py`
+- Modify: `scripts/toolkit-model.mjs`
+- Modify: `scripts/validate-toolkit.mjs`
+- Modify: `tests/toolkit-model.test.mjs`
+- Modify: `tests/validate-toolkit.test.mjs`
 
 **Interfaces:**
 - Consumes: `Workstream.impact`, `Workstream.uncertainty`,
@@ -249,19 +249,19 @@ Each profile defines:
 
 - [ ] **Step 2: Write failing readiness tests**
 
-```python
-def test_readiness_rejects_plan_without_approved_design()
-def test_readiness_rejects_stale_approval_after_artifact_changes()
-def test_readiness_allows_low_risk_without_high_risk_only_qa_artifacts()
-def test_readiness_rejects_unapproved_risk_override()
-def test_readiness_requires_specialist_review_for_security_scope()
-def test_structural_mode_does_not_apply_readiness_failures()
+```javascript
+test("readiness rejects a plan without approved design", async () => {});
+test("readiness rejects stale approval after artifact changes", async () => {});
+test("low risk does not require high-risk QA artifacts", async () => {});
+test("readiness rejects an unapproved risk override", async () => {});
+test("security scope requires specialist review", async () => {});
+test("structural mode does not apply readiness failures", async () => {});
 ```
 
 - [ ] **Step 3: Run readiness tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateReadinessTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateReadinessTests -v`
 
 Expected: FAIL because readiness rules are not implemented.
 
@@ -297,7 +297,7 @@ Enforce:
 - [ ] **Step 6: Run all validator tests**
 
 Run:
-`python -m unittest tests.test_toolkit_model tests.test_validate_toolkit -v`
+`node --test tests/toolkit-model.test.mjs tests/validate-toolkit.test.mjs -v`
 
 Expected: all model, structural, and readiness tests PASS.
 
@@ -306,31 +306,31 @@ Expected: all model, structural, and readiness tests PASS.
 ### Task 4: Build non-destructive bootstrap support
 
 **Files:**
-- Create: `scripts/bootstrap_toolkit.py`
-- Create: `tests/test_bootstrap_toolkit.py`
-- Test: `tests/test_bootstrap_toolkit.py`
+- Create: `scripts/bootstrap-toolkit.mjs`
+- Create: `tests/bootstrap-toolkit.test.mjs`
+- Test: `tests/bootstrap-toolkit.test.mjs`
 
 **Interfaces:**
 - Consumes: this repository's manifest of portable toolkit files.
-- Produces: `bootstrap_repository(source: Path, destination: Path, force: bool = False) -> BootstrapResult`.
-- Produces: CLI `python scripts\bootstrap_toolkit.py --destination <path>`.
+- Produces: `bootstrapRepository({ source, destination, force = false }) -> Promise<BootstrapResult>`.
+- Produces: CLI `node scripts\bootstrap-toolkit.mjs --destination <path>`.
 
 - [ ] **Step 1: Write failing bootstrap tests**
 
-```python
-def test_bootstrap_copies_only_manifest_files()
-def test_bootstrap_preserves_existing_destination_files()
-def test_bootstrap_fails_when_manifest_source_is_missing()
-def test_bootstrap_dry_run_reports_without_writing()
-def test_bootstrap_does_not_copy_git_history_or_workstream_state()
+```javascript
+test("bootstrap copies only manifest files", async () => {});
+test("bootstrap preserves existing destination files", async () => {});
+test("bootstrap fails when a manifest source is missing", async () => {});
+test("bootstrap dry run reports without writing", async () => {});
+test("bootstrap excludes Git history and workstream state", async () => {});
 ```
 
 - [ ] **Step 2: Run bootstrap tests to verify failure**
 
 Run:
-`python -m unittest tests.test_bootstrap_toolkit -v`
+`node --test tests/bootstrap-toolkit.test.mjs -v`
 
-Expected: FAIL because `scripts.bootstrap_toolkit` does not exist.
+Expected: FAIL because `scripts/bootstrap-toolkit.mjs` does not exist.
 
 - [ ] **Step 3: Implement a manifest-driven, copy-only bootstrap**
 
@@ -345,7 +345,7 @@ v1. A `--dry-run` result must report `create`, `skip-existing`, and
 - [ ] **Step 4: Run bootstrap tests**
 
 Run:
-`python -m unittest tests.test_bootstrap_toolkit -v`
+`node --test tests/bootstrap-toolkit.test.mjs -v`
 
 Expected: PASS.
 
@@ -364,18 +364,18 @@ Expected: PASS.
 - [ ] **Step 1: Write contract-focused tests**
 
 Add `ValidateContentTests` cases to
-`tests/test_validate_toolkit.py` that verify:
+`tests/validate-toolkit.test.mjs` that verify:
 
-```python
-def test_agents_contract_names_roles_gates_and_escalation()
-def test_role_contracts_define_owns_hands_off_and_must_not_own()
-def test_docs_do_not_contain_model_or_tool_allowlists()
+```javascript
+test("AGENTS contract names roles, gates, and escalation", async () => {});
+test("role contracts define ownership and handoffs", async () => {});
+test("docs do not contain model or tool allowlists", async () => {});
 ```
 
 - [ ] **Step 2: Run the content tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateContentTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateContentTests -v`
 
 Expected: FAIL because the operating-contract files do not exist.
 
@@ -411,7 +411,7 @@ templates, and example.
 - [ ] **Step 6: Run content and validator tests**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateContentTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateContentTests -v`
 
 Expected: PASS.
 
@@ -446,7 +446,7 @@ Add tests that:
 - [ ] **Step 2: Run template tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateTemplateTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateTemplateTests -v`
 
 Expected: FAIL because workflow and template files do not exist.
 
@@ -481,7 +481,7 @@ how the catalog is generated or maintained.
 - [ ] **Step 6: Run template tests**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateTemplateTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateTemplateTests -v`
 
 Expected: PASS.
 
@@ -501,7 +501,7 @@ Expected: PASS.
 - Create: `examples/end-to-end/workstreams/WS-0001/handoff.md`
 - Create: `examples/end-to-end/wiki/**`
 - Create: `examples/end-to-end/README.md`
-- Test: `tests/test_validate_toolkit.py`
+- Test: `tests/validate-toolkit.test.mjs`
 
 **Interfaces:**
 - Consumes: all contracts, schemas, role prompts, templates, and validator
@@ -511,16 +511,16 @@ Expected: PASS.
 
 - [ ] **Step 1: Write failing example tests**
 
-```python
-def test_end_to_end_example_passes_structural_validation()
-def test_end_to_end_example_passes_readiness_validation()
-def test_end_to_end_example_shows_open_question_approval_and_memory_update()
+```javascript
+test("end-to-end example passes structural validation", async () => {});
+test("end-to-end example passes readiness validation", async () => {});
+test("example shows question, approval, and memory update", async () => {});
 ```
 
 - [ ] **Step 2: Run example tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateExampleTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateExampleTests -v`
 
 Expected: FAIL because the example is absent.
 
@@ -541,19 +541,19 @@ existing application. The scenario must contain:
 - [ ] **Step 4: Run both validator modes against the example**
 
 Run:
-`python scripts\validate_toolkit.py --root examples\end-to-end --mode structural`
+`node scripts\validate-toolkit.mjs --root examples\end-to-end --mode structural`
 
 Expected: exit code 0.
 
 Run:
-`python scripts\validate_toolkit.py --root examples\end-to-end --mode readiness`
+`node scripts\validate-toolkit.mjs --root examples\end-to-end --mode readiness`
 
 Expected: exit code 0.
 
 - [ ] **Step 5: Run example tests**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateExampleTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateExampleTests -v`
 
 Expected: PASS.
 
@@ -564,13 +564,13 @@ Expected: PASS.
 **Files:**
 - Create: `.github/workflows/toolkit-validation.yml`
 - Modify: `README.md`
-- Modify: `tests/test_validate_toolkit.py`
+- Modify: `tests/validate-toolkit.test.mjs`
 
 - [ ] **Step 1: Add a failing repository-shape test**
 
-```python
-def test_repository_and_example_pass_both_required_modes()
-def test_bootstrap_output_is_valid_after_copy()
+```javascript
+test("repository and example pass both required modes", async () => {});
+test("bootstrap output is valid after copying", async () => {});
 ```
 
 The test must bootstrap a temporary repository, run structural validation, and
@@ -580,7 +580,7 @@ claiming readiness.
 - [ ] **Step 2: Run the repository-shape tests to verify failure**
 
 Run:
-`python -m unittest tests.test_validate_toolkit.ValidateRepositoryTests -v`
+`node --test tests/validate-toolkit.test.mjs --test-name-pattern=ValidateRepositoryTests -v`
 
 Expected: FAIL until CI and complete adoption fixtures are present.
 
@@ -588,8 +588,8 @@ Expected: FAIL until CI and complete adoption fixtures are present.
 
 Create one workflow with:
 
-- Python `3.12`;
-- `python -m unittest discover -s tests -p "test_*.py" -v`;
+- Node.js `22`;
+- `npm test`;
 - existing wiki validation;
 - toolkit structural validation;
 - example readiness validation;
@@ -610,22 +610,22 @@ Add a quick-start that supports:
 - [ ] **Step 5: Run the complete local suite**
 
 Run:
-`python -m unittest discover -s tests -p "test_*.py" -v`
+`npm test`
 
 Expected: all tests PASS.
 
 Run:
-`python scripts\validate_wiki.py --root .`
+`node scripts\validate-wiki.mjs --root .`
 
 Expected: exit code 0 and no output.
 
 Run:
-`python scripts\validate_toolkit.py --root . --mode structural`
+`node scripts\validate-toolkit.mjs --root . --mode structural`
 
 Expected: exit code 0 and no errors.
 
 Run:
-`python scripts\validate_toolkit.py --root examples\end-to-end --mode readiness`
+`node scripts\validate-toolkit.mjs --root examples\end-to-end --mode readiness`
 
 Expected: exit code 0 and no errors.
 
